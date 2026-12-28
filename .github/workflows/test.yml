@@ -1,0 +1,36 @@
+name: test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  rust:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo build --release --locked
+      - run: cargo test --release --locked --tests
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install tiktoken==0.12.0 numpy
+      - run: python tools/export_model.py cl100k_base cl.json
+      - run: python tools/export_model.py o200k_base o.json
+      - run: python tools/check_packed.py cl.json o.json
+        env:
+          PYTHONPATH: python
+      - run: python tools/check_pool.py cl.json o.json
+        env:
+          PYTHONPATH: python
+      - run: python tools/check_batch.py cl.json o.json
+        env:
+          PYTHONPATH: python
+      - run: python tools/check.py cl.json o.json
+        env:
+          PYTHONPATH: python
+      - run: cargo test --release --locked --tests -- --ignored --test-threads=1
+        env:
+          PAIRAX_CL100K_JSON: cl.json
+          PAIRAX_O200K_JSON: o.json
