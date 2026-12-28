@@ -1,10 +1,25 @@
-# Pairax BPE
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/header-dark.svg">
+  <img src="docs/header-light.svg" width="100%" alt="Pairax — Exact byte-pair encoding. Under cl100k_base, integrity produces IDs 396 and 68312.">
+</picture>
 
-[中文指南](docs/zh.md) · [Deployment and verification](docs/deployment.md)
+[Quick start](#try-it-from-source)  ·  [Python](#python)  ·  [Rust](#rust)  ·  [Deployment](docs/deployment.md)  ·  [中文指南](docs/zh.md)
 
-Compile a fixed byte-pair vocabulary once. Reopen its large lookup tables through a read-only file mapping. Give each worker an independent workspace while sharing the same immutable model.
+Pairax is a Rust tokenizer with Python bindings for ordinary UTF-8 text under `cl100k_base` and `o200k_base`. It compiles a fixed vocabulary into lookup tables that workers can share through a read-only memory mapping.
 
-This release candidate targets ordinary UTF-8 text with cl100k_base and o200k_base. Special-token handling, chat templates and model-specific prompt formatting belong to the caller. Rust uses only the standard library. The Python wrapper uses ctypes.
+## One lookup can return two tokens
+
+Take `integrity` as a complete piece under `cl100k_base`. A single-token lookup misses. The answer is still predictable — `int` and `egrity`, in that order.
+
+| Input | Token bytes | Ordered IDs |
+| --- | --- | --- |
+| `integrity` | `int` · `egrity` | `396` · `68312` |
+
+Pairax precomputes selected two-token answers and places them in spare slots alongside single tokens. It checks the full key before returning IDs. For longer inputs, it can split at boundaries that no legal merge can cross, then reuse the short-piece table. The remaining pieces follow the usual BPE merge order.
+
+[Follow a request](#what-happens-on-a-request) · [Inspect the differential tests](tools/check.py)
+
+Special tokens, chat templates and prompt formatting stay with the caller. The Rust engine uses only the standard library. The Python binding uses `ctypes`.
 
 ## Source distribution
 
