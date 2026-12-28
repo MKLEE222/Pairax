@@ -29,7 +29,9 @@ The optional exporter uses tiktoken's private rank and regex fields. It may down
 
 ## Python
 
-Install the Windows wheel with pip, or set PYTHONPATH to the python directory after building the Rust library. Python 3.10+.
+For Python 3.10+ on x86-64 Windows or Linux, install the matching wheel with pip. For a source build, set PYTHONPATH to the python directory after building the Rust library.
+
+The wheel includes generic and x86-64-v3 libraries. CPU detection selects the library automatically. Set `PAIRAX_CPU=generic` to force the portable x86-64 build. Vocabulary files are separate. To generate `cl.json`, run the export command above from the [source repository](https://github.com/MKLEE222/Pairax).
 
     from pairax_bpe import Tokenizer
 

@@ -1,4 +1,4 @@
-"""Build a Windows x64 ctypes wheel from two local Rust builds."""
+"""Build a Windows or Linux x64 ctypes wheel from two local Rust builds."""
 import base64
 import hashlib
 import pathlib
@@ -8,24 +8,46 @@ import sys
 import zipfile
 
 root = pathlib.Path(__file__).resolve().parents[1]
-if sysconfig.get_platform() != 'win-amd64':
-    sys.exit('Run on Windows x64')
+platform = sysconfig.get_platform()
+windows = platform == 'win-amd64'
+if not windows and platform != 'linux-x86_64':
+    sys.exit('Run on Windows or Linux x64')
 version = '1.0.0rc5'
 name = 'pairax_bpe-' + version
 info = name + '.dist-info/'
-tag = 'py3-none-win_amd64'
+tag = 'py3-none-' + ('win_amd64' if windows else 'linux_x86_64')
+url = 'https://github.com/MKLEE222/Pairax'
+description = (root/'README.md').read_text(encoding='utf8').replace('](docs/', f']({url}/blob/main/docs/')
+metadata = f'''Metadata-Version: 2.1
+Name: pairax-bpe
+Version: {version}
+Summary: Exact byte-pair encoding for cl100k_base and o200k_base with a native Rust engine
+Requires-Python: >=3.10
+License: MIT
+Project-URL: Source, {url}
+Project-URL: Issues, {url}/issues
+Description-Content-Type: text/markdown
+
+{description}
+'''
 files = {
     'pairax_bpe/__init__.py': (root/'python/pairax_bpe/__init__.py').read_bytes(),
     info+'LICENSE': (root/'LICENSE').read_bytes(),
-    info+'METADATA': f'Metadata-Version: 2.1\nName: pairax-bpe\nVersion: {version}\nSummary: Pairax BPE tokenizer\nRequires-Python: >=3.10\nLicense: MIT\n\n'.encode(),
+    info+'METADATA': metadata.encode(),
     info+'WHEEL': f'Wheel-Version: 1.0\nGenerator: pairax\nRoot-Is-Purelib: false\nTag: {tag}\n'.encode(),
 }
 for path, suffix in zip(sys.argv[1:], ['', '_v3'], strict=True):
     dll = pathlib.Path(path).read_bytes()
-    pos = struct.unpack_from('<I', dll, 60)[0]
-    if dll[pos:pos+6] != b'PE\0\0\x64\x86' or b'pairax_pool_packed' not in dll:
-        sys.exit('Expected Pairax x64 DLL')
-    files['pairax_bpe/pairax_bpe'+suffix+'.dll'] = dll
+    if windows:
+        pos = struct.unpack_from('<I', dll, 60)[0]
+        valid = dll[pos:pos+6] == b'PE\0\0\x64\x86'
+        library = f'pairax_bpe{suffix}.dll'
+    else:
+        valid = dll[:6] == b'\x7fELF\x02\x01' and dll[16:20] == b'\x03\0\x3e\0'
+        library = f'libpairax_bpe{suffix}.so'
+    if not valid or b'pairax_pool_packed' not in dll:
+        sys.exit('Expected Pairax x64 shared library')
+    files['pairax_bpe/'+library] = dll
 for f in [root/'docs/NOTICE.md', *sorted((root/'docs/upstream').iterdir())]:
     files[info+'licenses/'+f.relative_to(root/'docs').as_posix()] = f.read_bytes()
 record = ""

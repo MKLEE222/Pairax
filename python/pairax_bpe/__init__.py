@@ -46,15 +46,15 @@ def _default_library_path() -> pathlib.Path:
     mode = os.environ.get("PAIRAX_CPU", "auto")
     if mode not in ("auto", "generic", "v3"):
         raise PairaxError("PAIRAX_CPU must be auto, generic or v3")
-    if os.name == "nt" and mode != "generic":
-        fast = pkg_dir / "pairax_bpe_v3.dll"
+    if mode != "generic":
+        fast = pkg_dir / ("pairax_bpe_v3.dll" if os.name == "nt" else "libpairax_bpe_v3.so")
         if fast.is_file():
-            base = ctypes.CDLL(str(pkg_dir / "pairax_bpe.dll"))
+            base = ctypes.CDLL(str(pkg_dir / names[0]))
             base.pairax_v3_supported.restype = ctypes.c_bool
             if base.pairax_v3_supported():
                 return fast
         if mode == "v3":
-            raise PairaxError("v3 DLL unavailable or unsupported by CPU")
+            raise PairaxError("v3 library unavailable or unsupported by CPU")
     for name in names:
         bundled = pkg_dir / name
         if bundled.is_file():
