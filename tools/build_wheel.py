@@ -1,4 +1,4 @@
-"""Build a Windows or Linux x64 ctypes wheel from two local Rust builds."""
+"""Build a Windows or Linux x64 wheel with optional CPython extensions."""
 import base64
 import hashlib
 import pathlib
@@ -15,7 +15,7 @@ if not windows and platform != 'linux-x86_64':
 version = '1.0.0rc6'
 name = 'pairax_bpe-' + version
 info = name + '.dist-info/'
-bridge = pathlib.Path(sys.argv[3]) if len(sys.argv) in (4, 5) else None
+bridge = pathlib.Path(sys.argv[3]) if len(sys.argv) in (4, 5, 7) else None
 tag = ('cp310-abi3-' if bridge else 'py3-none-') + ('win_amd64' if windows else 'linux_x86_64')
 url = 'https://github.com/MKLEE222/Pairax'
 description = (root/'README.md').read_text(encoding='utf8').replace('](docs/', f']({url}/blob/main/docs/')
@@ -41,7 +41,12 @@ files = {
     info+'METADATA': metadata.encode(),
     info+'WHEEL': f'Wheel-Version: 1.0\nGenerator: pairax\nRoot-Is-Purelib: false\nTag: {tag}\n'.encode(),
 }
-if len(sys.argv) == 5:
+if len(sys.argv) == 7:
+    for cpu, path in zip(("generic", "v3"), sys.argv[5:]):
+        prefix = "pairax_bpe/" + cpu + "/"
+        files[prefix + "__init__.py"] = b""
+        files[prefix + ("_owned.pyd" if windows else "_owned.abi3.so")] = pathlib.Path(path).read_bytes()
+if len(sys.argv) in (5, 7):
     files['pairax_bpe/' + ('_adaptive.pyd' if windows else '_adaptive.abi3.so')] = pathlib.Path(sys.argv[4]).read_bytes()
 if bridge:
     files['pairax_bpe/' + ('_short.pyd' if windows else '_short.abi3.so')] = bridge.read_bytes()

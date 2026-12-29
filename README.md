@@ -34,9 +34,20 @@ Pairax precomputes selected two-token answers and places them in spare slots alo
 
 [Follow a request](#what-happens-on-a-request) · [Inspect the differential tests](tools/check.py)
 
-Special tokens, chat templates and prompt formatting stay with the caller. The Rust engine uses only the standard library. The CPython wheel selects the Rust CPU library at runtime. The default adaptive backend sends up to 256 UTF-8 bytes through a C extension and longer strings through a PyO3 adapter that releases the GIL. Both use the same Rust handles as the byte and batch APIs. No request profiling or result cache is added.
+Special tokens, chat templates and prompt formatting stay with the caller. The Rust engine uses only the standard library. The CPython wheel selects the Rust CPU library at runtime. The default native PyO3 backend owns the model, scratch space and output vector. Single inputs up to 256 UTF-8 bytes keep the GIL. Larger inputs release it during encoding. Forked handles share the model and get fresh workspaces. A pool owns independent lanes and can outlive its parent.
 
-Inspect `enc.backend` and `enc.library_path` to see the selected binding and CPU library. Set `PAIRAX_BACKEND=auto|bridge|pyo3|ctypes` before opening a tokenizer. Auto uses whichever extensions loaded, falling back to ctypes when needed. Forced unavailable modes raise PairaxError. The bridge alone uses ctypes above 256 bytes. Close and reopen to pick up configuration changes.
+Inspect `enc.backend` and `enc.library_path`. Set `PAIRAX_BACKEND` before opening a tokenizer. Auto prefers native and falls back on import failure. Explicit library paths select the C ABI. Forced unavailable modes raise PairaxError.
+
+| Mode | Implementation |
+| --- | --- |
+| auto | Native if available, then adaptive or the available adapter, finally ctypes |
+| native | Rust-owned PyO3 tokenizer |
+| adaptive | C short bridge and PyO3 C ABI adapter |
+| pyo3 | PyO3 C ABI adapter alone |
+| bridge | C short bridge with ctypes for longer inputs |
+| ctypes | Direct C ABI binding |
+
+The native backend stages packed inputs and copies packed results into caller storage. For throughput-sensitive buffer workloads, compare against adaptive mode on your own batches.
 
 ## Source distribution
 
@@ -109,7 +120,7 @@ MIT license for the engine. Vocabulary files and benchmark corpora are supplied 
         print(ids[offsets[2]:offsets[3]].tolist())
         ids, offsets = tok.encode_batch(["hello", "世界"], output="numpy", workers=2)
 
-The default returns lists. Buffer mode exposes memoryviews. NumPy mode requires NumPy and views the same native output layout. Offsets count tokens, including repeated offsets for empty strings. Results own their storage independently of the tokenizer. Python packs UTF-8 input once per batch. Rust writes contiguous worker segments and compacts them in order. Each returned ID view retains capacity for one uint32 per input byte. Copy small slices before storing them long term.
+The default returns lists. Buffer mode exposes memoryviews. NumPy mode requires NumPy and views the same native output layout. Offsets count tokens, including repeated offsets for empty strings. Results own their storage independently of the tokenizer. Python packs UTF-8 input once per batch. Rust writes contiguous worker segments and compacts them in order. A C ABI ID view can retain capacity for one uint32 per input byte. Copy small slices before storing them long term.
 
 Use one worker for small batches and for reset=False. With reset=True, workers=1..64 caps parallelism by available threads and document count. Extra workers are scoped to each call and allocate fresh scratch. Benchmark with your own batch sizes. Rust callers can reuse destination slices via PairaxTokenizer::encode_batch_into. Run python tools/check_batch.py cl.json o.json with NumPy and tiktoken installed for parity and end-to-end timing.
 
@@ -144,7 +155,7 @@ Run python tools/check_pool.py cl.json o.json for lifecycle checks and rotating 
 
 Cuts count UTF-8 bytes from zero through the full buffer. Equal cuts give empty documents. Output offsets count IDs. Packed input must be valid UTF-8 and cuts must respect character boundaries. Use encode_batch for non-ASCII text with NFC models. encode_packed allocates output and accepts buffer (default), numpy or list modes. encode_into requires writable, aligned, contiguous, one-dimensional native uint32 IDs and uintp offsets. Reserve one ID per byte and one offset per cut, including the leading zero. Only the used prefixes are meaningful. Copy before reusing storage if previous results must survive.
 
-Use disjoint buffers. Keep them live and exclusively available through return. Python bytes and contiguous writable byte buffers can be borrowed. Read-only views may be copied. Native writable uintp cuts can be borrowed, other integer sequences are converted. Workers still copy input segments and collect intermediate IDs. The Rust equivalent is PairaxPool::encode_packed_into.
+Use disjoint buffers. Keep them live and exclusively available through return. In C ABI modes, Python bytes and contiguous writable byte buffers can be borrowed. Read-only views may be copied. Native writable uintp cuts can be borrowed, other integer sequences are converted. Workers still copy input segments and collect intermediate IDs. The Rust equivalent is PairaxPool::encode_packed_into.
 
 Run python tools/check_packed.py cl.json o.json with NumPy and tiktoken installed. Set PAIRAX_TIMING_CSV to append per-round milliseconds. The benchmark compares already prepared inputs, excluding upstream packing, output reservation and pool creation. All paths return flat results.
 

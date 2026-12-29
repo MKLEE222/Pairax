@@ -18,10 +18,10 @@ for name in ("cl100k_base", "o200k_base"):
     from unittest.mock import patch
     with ExitStack() as stack:
         arms = {"tiktoken": ref.encode_ordinary}
-        for backend in ("auto", "bridge", "pyo3", "ctypes"):
+        for backend in ("auto", "adaptive", "bridge", "pyo3", "ctypes"):
             with patch.dict(os.environ, PAIRAX_BACKEND=backend):
                 tok = stack.enter_context(p.get_encoding(name, offline=True))
-                assert tok.backend == ("adaptive" if backend == "auto" else backend)
+                assert tok.backend == ("native" if backend == "auto" else backend)
                 arms[backend] = tok.encode
         for kind, texts, loops in [
             ("tiny", ["hello", "hi", ".", "42", "ok", "A", "yes", "no"], 2000),

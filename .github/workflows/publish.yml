@@ -31,6 +31,7 @@ jobs:
         run: |
           for cpu in x86-64 x86-64-v3; do
             RUSTFLAGS="-C target-cpu=$cpu" cargo build --locked --release --lib --target-dir target/$cpu
+            RUSTFLAGS="-C target-cpu=$cpu" cargo build --locked --release --manifest-path python/owned/Cargo.toml --target-dir target/owned-$cpu
           done
       - name: Build CPython stable ABI bridge
         run: |
@@ -40,12 +41,12 @@ jobs:
       - name: Package Windows
         if: runner.os == 'Windows'
         run: |
-          python tools/build_wheel.py target/{x86-64,x86-64-v3}/release/pairax_bpe.dll target/_short.pyd target/adapter/release/_adaptive.dll
+          python tools/build_wheel.py target/{x86-64,x86-64-v3}/release/pairax_bpe.dll target/_short.pyd target/adapter/release/_adaptive.dll target/owned-{x86-64,x86-64-v3}/release/_owned.dll
           mv dist wheelhouse
       - name: Package Linux
         if: runner.os == 'Linux'
         run: |
-          python tools/build_wheel.py target/{x86-64,x86-64-v3}/release/libpairax_bpe.so target/_short.abi3.so target/adapter/release/lib_adaptive.so
+          python tools/build_wheel.py target/{x86-64,x86-64-v3}/release/libpairax_bpe.so target/_short.abi3.so target/adapter/release/lib_adaptive.so target/owned-{x86-64,x86-64-v3}/release/lib_owned.so
           python -m pip install auditwheel patchelf
           # Only the optional library uses v3. The generic library checks CPU features before loading it.
           auditwheel repair --disable-isa-ext-check --plat manylinux_2_35_x86_64 dist/*.whl
@@ -68,6 +69,7 @@ jobs:
           for cpu in generic auto; do
             PAIRAX_CPU=$cpu "$py" -I tools/check_short.py
             PAIRAX_CPU=$cpu "$py" -I tools/check_adaptive.py
+            PAIRAX_CPU=$cpu "$py" -I tools/check_owned.py
             PAIRAX_CPU=$cpu "$py" -I tools/check.py cl.json o.json
           done
       - uses: actions/upload-artifact@v4

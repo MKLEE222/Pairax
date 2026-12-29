@@ -31,14 +31,43 @@ except ImportError:
     _rust_encode = None
 
 
+def _native_module(lib_path):
+    import importlib
+    mode = os.environ.get("PAIRAX_BACKEND", "auto")
+    if mode not in ("native", "auto"):
+        return None
+    if lib_path is not None or os.environ.get("PAIRAX_BPE_LIB"):
+        if mode == "native":
+            raise PairaxError("native backend cannot use an external library")
+        return None
+    variant = "v3" if "_v3." in _default_library_path().name else "generic"
+    try:
+        return importlib.import_module(f".{variant}._owned", __package__)
+    except ImportError as exc:
+        if mode == "native":
+            raise PairaxError(f"native {variant} unavailable") from exc
+        return None
+
+
+def _call(fn, *args):
+    try:
+        return fn(*args)
+    except RuntimeError as exc:
+        raise PairaxError(str(exc)) from exc
+
+
 def _backend():
     mode = os.environ.get("PAIRAX_BACKEND", "auto")
+    if mode == "adaptive":
+        if not (_short_encode and _rust_encode):
+            raise PairaxError("adaptive requires both extensions")
+        return mode
     if mode == "auto":
         if _rust_encode and _short_encode:
             return "adaptive"
         return "pyo3" if _rust_encode else "bridge" if _short_encode else "ctypes"
     if mode not in ("pyo3", "bridge", "ctypes"):
-        raise PairaxError("PAIRAX_BACKEND must be auto, pyo3, bridge or ctypes")
+        raise PairaxError("PAIRAX_BACKEND must be auto, native, adaptive, pyo3, bridge or ctypes")
     if (mode == "pyo3" and not _rust_encode) or (mode == "bridge" and not _short_encode):
         raise PairaxError(f"Requested backend {mode} is unavailable")
     return mode
@@ -186,7 +215,19 @@ def _read_last_error(lib: ctypes.CDLL) -> str:
 
 
 class PairaxTokenizer:
-    """Single-workspace Python wrapper over Pairax BPE's C-ABI."""
+    """One model and workspace per encoder, with an optional native owner."""
+
+    _owned = None
+
+    def _attach(self, owner, library, status, error):
+        self._lock = threading.RLock()
+        self._tok = self._owned = owner
+        self._backend = "native"
+        self.library_path = library
+        self.cache_status, self.cache_error = status, error
+        self._vocab_size, self._pattern, self._requires_nfc = owner.info()
+        self._lib = None
+
 
     def __init__(
         self,
@@ -195,6 +236,14 @@ class PairaxTokenizer:
         *,
         cache_path: Optional[str | os.PathLike[str]] = None,
     ) -> None:
+        module = _native_module(lib_path)
+        if module:
+            cache = cache_path
+            if cache is not None and os.fspath(cache) == "auto":
+                cache = os.fspath(model_path) + ".pairax"
+            owner, status, error = _call(module.Encoder.open, model_path, cache, False)
+            self._attach(owner, module.__file__, status, error)
+            return
         lib = _bind_lib(pathlib.Path(lib_path) if lib_path else _default_library_path())
         raw_path = os.fspath(model_path).encode("utf-8")
         if cache_path is not None:
@@ -257,6 +306,12 @@ class PairaxTokenizer:
         *,
         lib_path: Optional[str | os.PathLike[str]] = None,
     ) -> "PairaxTokenizer":
+        module = _native_module(lib_path)
+        if module:
+            obj = cls.__new__(cls)
+            owner, status, error = _call(module.Encoder.open, cache_path, None, True)
+            obj._attach(owner, module.__file__, status, error)
+            return obj
         lib = _bind_lib(pathlib.Path(lib_path) if lib_path else _default_library_path())
         raw_cache = os.fspath(cache_path).encode("utf-8")
         tok_ptr = lib.pairax_load_cache(raw_cache, len(raw_cache))
@@ -270,6 +325,8 @@ class PairaxTokenizer:
     @_locked
     def save_cache(self, cache_path: str | os.PathLike[str]) -> None:
         raw_cache = os.fspath(cache_path).encode("utf-8")
+        if self._owned is not None:
+            return _call(self._owned.save, cache_path)
         rc = int(self._lib.pairax_save_cache(self._tok, raw_cache, len(raw_cache)))
         if rc != 0:
             err = _read_last_error(self._lib)
@@ -311,6 +368,12 @@ class PairaxTokenizer:
         if n == 0:
             return 0
         raw = bytes(data) if isinstance(data, bytearray) else data
+        if self._owned is not None:
+            ids = _call(self._owned.into, raw, bool(reset))
+            if len(ids) > ctypes.sizeof(out_buf):
+                raise PairaxError("Pairax encode_into failed with error code -2")
+            ctypes.memmove(out_buf, ids, len(ids))
+            return len(ids) // 4
         fn = self._lib.pairax_encode_reset if reset else self._lib.pairax_encode_warm
         written = int(fn(self._tok, self._scr, raw, n, out_buf, len(out_buf)))
         if written < 0:
@@ -324,6 +387,8 @@ class PairaxTokenizer:
         n = len(data)
         if n == 0:
             return []
+        if self._owned is not None:
+            return _call(self._owned.raw, bytes(data), bool(reset))
         self._ensure_out_buf(n)
         raw = bytes(data) if isinstance(data, bytearray) else data
         fn = self._lib.pairax_encode_reset if reset else self._lib.pairax_encode_warm
@@ -342,6 +407,13 @@ class PairaxTokenizer:
             raise TypeError("text must be str")
         if self._requires_nfc and not text.isascii():
             text = unicodedata.normalize("NFC", text)
+        if self._owned is not None:
+            try:
+                if reset is True:
+                    return self._owned.encode(text)
+                return self._owned.encode(text, reset=bool(reset))
+            except RuntimeError as exc:
+                raise PairaxError(str(exc)) from exc
         if type(text) is str and self._backend != "ctypes":
             addr = self._reset_addr if reset else self._warm_addr
             with self._lock:
@@ -382,6 +454,8 @@ class PairaxTokenizer:
         if n == 0:
             return b""
         id_arr = (ctypes.c_uint32 * n)(*ids)
+        if self._owned is not None:
+            return _call(self._owned.decode, list(id_arr))
         cap = max(64, n * 8)
         while True:
             out_buf = ctypes.create_string_buffer(cap)
@@ -400,6 +474,9 @@ class PairaxTokenizer:
     def fork(self) -> "PairaxTokenizer":
         """Share immutable tables in this process. Each worker gets fresh scratch."""
         obj = type(self).__new__(type(self))
+        if self._owned is not None:
+            obj._attach(_call(self._owned.fork), self.library_path, "shared", None)
+            return obj
         obj.cache_status, obj.cache_error = "shared", None
         obj._init_from_handle(self._lib, self._lib.pairax_clone(self._tok), self._backend)
         return obj
@@ -411,6 +488,10 @@ class PairaxTokenizer:
             self._release()
 
     def _release(self) -> None:
+        if self._owned is not None:
+            self._tok = None
+            _call(self._owned.close)
+            return
         if getattr(self, "_scr", None):
             self._lib.pairax_scratch_free(self._scr)
             self._scr = None
@@ -451,6 +532,12 @@ def _batch(self, texts, output, workers, reset):
     raw = b"".join(chunks)
     del chunks
     n = len(positions) - 1
+    if self._owned is not None:
+        policy = (False,) if workers is None else (workers, bool(reset))
+        flat, ends = _call(self._owned.batch, raw, positions, *policy)
+        ids = (ctypes.c_uint32 * (len(flat)//4)).from_buffer_copy(flat)
+        offsets = (ctypes.c_size_t * (n+1)).from_buffer_copy(ends)
+        return _result(ids, offsets, len(ids), n, output)
     index = ctypes.c_size_t * (n + 1)
     cuts = index(*positions)
     offsets = index()
@@ -532,6 +619,14 @@ def _packed(pool, data, positions, output, out_ids=None, out_pos=None):
     if pool._tok is None:
         raise PairaxError("pool closed during input preparation")
     n = len(cuts)-1
+    if pool._owned is not None:
+        flat, ends = _call(pool._owned.batch, bytes(view), list(cuts), True)
+        if len(flat) > ctypes.sizeof(ids) or len(ends) != ctypes.sizeof(cuts):
+            raise PairaxError("invalid packed output size")
+        ctypes.memmove(ids, flat, len(flat))
+        ctypes.memmove(pos, ends, len(ends))
+        used = len(flat) // 4
+        return used if output is None else _result(ids, pos, used, n, output)
     used = pool._lib.pairax_pool_packed(pool._tok, addr, size, cuts, n, ids, len(ids), pos)
     if used < 0:
         raise PairaxError(_read_last_error(pool._lib))
@@ -543,10 +638,15 @@ class PairaxPool:
 
     def __init__(self, parent, workers):
         self._lock = threading.RLock()
+        self._owned = None
         self._lib = parent._lib
         self._requires_nfc = parent._requires_nfc
         actual = ctypes.c_size_t()
         with parent._lock:
+            if parent._owned is not None:
+                self._owned, self.workers = _call(parent._owned.pool, workers)
+                self._tok = self._owned
+                return
             self._tok = self._lib.pairax_pool_new(parent._tok, workers, ctypes.byref(actual))
         if not self._tok:
             raise PairaxError(_read_last_error(self._lib))
@@ -571,7 +671,10 @@ class PairaxPool:
     def close(self):
         with self._lock:
             if getattr(self, "_tok", None):
-                self._lib.pairax_pool_free(self._tok)
+                if self._owned is not None:
+                    _call(self._owned.close)
+                else:
+                    self._lib.pairax_pool_free(self._tok)
                 self._tok = None
 
     def __enter__(self):

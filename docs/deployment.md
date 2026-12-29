@@ -21,15 +21,17 @@ Use Windows x64, Python 3.10+ and a 64-bit Rust toolchain. Run in PowerShell wit
 
     $env:RUSTFLAGS="-C target-cpu=x86-64"
     cargo build --release --locked --target-dir target/generic
+    cargo build --release --locked --manifest-path python/owned/Cargo.toml --target-dir target/owned-generic
     $env:RUSTFLAGS="-C target-cpu=x86-64-v3"
     cargo build --release --locked --target-dir target/fast
+    cargo build --release --locked --manifest-path python/owned/Cargo.toml --target-dir target/owned-fast
     Remove-Item Env:RUSTFLAGS
     python -m pip install setuptools
     python tools/build_short.py
     cargo build --release --locked --manifest-path python/native/Cargo.toml --target-dir target/adapter
-    python tools/build_wheel.py target/generic/release/pairax_bpe.dll target/fast/release/pairax_bpe.dll target/_short.pyd target/adapter/release/_adaptive.dll
+    python tools/build_wheel.py target/generic/release/pairax_bpe.dll target/fast/release/pairax_bpe.dll target/_short.pyd target/adapter/release/_adaptive.dll target/owned-generic/release/_owned.dll target/owned-fast/release/_owned.dll
 
-The accelerated build requires MSVC Build Tools. For a ctypes-only wheel skip both extension builds and pass only the first two DLLs.
+The accelerated build requires MSVC Build Tools. For a ctypes-only wheel skip the extension builds and pass only the first two DLLs.
 
 Pass the baseline DLL first. The wheel checks CPU capabilities through that DLL before opening the v3 variant. PAIRAX_CPU=generic forces baseline, v3 requires capable hardware, auto is the default. Inspect library_path on a handle. A custom source library must match the host CPU.
 

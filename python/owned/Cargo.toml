@@ -1,0 +1,17 @@
+[package]
+name = "pairax-owned"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "_owned"
+crate-type = ["cdylib"]
+
+[dependencies]
+pairax-bpe = { path = "../.." }
+pyo3 = { version = "0.25.1", features = ["extension-module", "abi3-py310"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

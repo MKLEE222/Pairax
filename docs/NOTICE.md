@@ -5,3 +5,5 @@ The Pairax engine retains the MIT license and original Prism BPE attribution in 
 This source distribution omits precomputed Cyrillic acceleration assets and uses the general solver for those spans. No tokenizer JSON, model cache or benchmark corpus is bundled.
 
 The Python named loader uses scanner patterns and rank digests from OpenAI tiktoken 0.12.0 (tiktoken_ext/openai_public.py). See [MIT license](upstream/TIKTOKEN-LICENSE). The rank files are downloaded separately on demand.
+
+The CPython extensions use PyO3 0.25.1. See upstream/PYO3-LICENSE-MIT.

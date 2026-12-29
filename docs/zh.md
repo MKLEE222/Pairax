@@ -37,11 +37,13 @@ Pairax 把词表预先编成查找表，适合需要反复启动的命令行工�
 - 固定部署用 mapped。它跳过源文件检查，可以只带预先生成的缓存。更换词表或引擎时，请重新生成缓存并使用新的版本路径。
 - 长期运行用 stream。每行 UTF-8 输入对应一行 ID 数组。行末换行符不参与编码，空行返回空数组。要保留换行符，请用 cached 并通过标准输入传入全文。
 
-## 短文本编码
+## 自动选择后端
 
-CPython 加速包对 256 字节以内的 UTF-8 文本使用 C 扩展，直接调用同一个 Rust 编码器。短调用保留 GIL，较长输入通过 PyO3 调用同一套原生接口并释放 GIL。两条路径都遵循 reset 参数，每次返回新的 ID 列表。并行吞吐请单独评估批处理和线程池接口。
+默认模式 auto 优先使用 native。这个 PyO3 后端由 Rust 管理词表、工作区、输出向量和线程池。单条输入在 256 个 UTF-8 字节以内时保留 GIL，超过后在编码期间释放。fork 共享模型并单独分配工作区。线程池和子实例可在父实例关闭后继续工作。
 
-通过 enc.backend 查看后端，通过 enc.library_path 查看实际加载的 CPU 库。默认自动选择。可在打开实例前设置 PAIRAX_BACKEND 为 auto、bridge、pyo3 或 ctypes。自动模式优先组合两个扩展，仅有 C 扩展时长文回退到 ctypes，仅有 PyO3 时全程使用 PyO3。两个扩展都无法加载时使用 ctypes。强制指定缺失扩展时会报错。
+通过 enc.backend 和 enc.library_path 查看实际选择。打开实例前可设置 PAIRAX_BACKEND。native 扩展无法导入时，auto 优先回退到 adaptive，再按扩展可用性选择 bridge、pyo3 或 ctypes。adaptive 组合短文本 C 扩展与长文本 PyO3 适配器。pyo3 单独指定旧版 C ABI 适配器。显式指定外部库时使用 C ABI。强制选择缺失的后端会报错。
+
+native 的 packed 输入和预分配输出仍有中间复制。大批量任务建议和 adaptive 对照实测。
 
 ## Python 多线程
 
