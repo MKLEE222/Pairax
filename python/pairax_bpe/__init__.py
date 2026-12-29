@@ -25,6 +25,25 @@ try:
 except ImportError:
     _short_encode = None
 
+try:
+    from ._adaptive import encode as _rust_encode
+except ImportError:
+    _rust_encode = None
+
+
+def _backend():
+    mode = os.environ.get("PAIRAX_BACKEND", "auto")
+    if mode == "auto":
+        if _rust_encode and _short_encode:
+            return "adaptive"
+        return "pyo3" if _rust_encode else "bridge" if _short_encode else "ctypes"
+    if mode not in ("pyo3", "bridge", "ctypes"):
+        raise PairaxError("PAIRAX_BACKEND must be auto, pyo3, bridge or ctypes")
+    if (mode == "pyo3" and not _rust_encode) or (mode == "bridge" and not _short_encode):
+        raise PairaxError(f"Requested backend {mode} is unavailable")
+    return mode
+
+
 __all__ = ["PairaxTokenizer", "Tokenizer", "PairaxError", "get_encoding"]
 __version__ = "1.0.0rc6"
 
@@ -196,7 +215,7 @@ class PairaxTokenizer:
         self.cache_error = _read_last_error(lib) if self.cache_status == "memory_only" else None
         self._init_from_handle(lib, tok_ptr)
 
-    def _init_from_handle(self, lib: ctypes.CDLL, tok_ptr: int) -> None:
+    def _init_from_handle(self, lib: ctypes.CDLL, tok_ptr: int, backend=None) -> None:
         self._lock = threading.RLock()
         if not hasattr(self, "cache_status"):
             self.cache_status, self.cache_error = "mapped", None
@@ -214,7 +233,10 @@ class PairaxTokenizer:
         self._requires_nfc = bool(self._lib.pairax_requires_nfc(self._tok))
         self._out_buf = (ctypes.c_uint32 * 4096)()
         self._out_cap = 4096
-        if _short_encode is not None:
+        self._backend = backend or _backend()
+        self._short = _short_encode if self._backend in ("adaptive", "bridge") else None
+        self._long = _rust_encode if self._backend in ("adaptive", "pyo3") else None
+        if self._backend != "ctypes":
             self._reset_addr = ctypes.cast(lib.pairax_encode_reset, ctypes.c_void_p).value
             self._warm_addr = ctypes.cast(lib.pairax_encode_warm, ctypes.c_void_p).value
 
@@ -310,24 +332,31 @@ class PairaxTokenizer:
             raise PairaxError(f"Pairax encode failed with error code {written}")
         return self._out_buf[:written]
 
+    @property
+    def backend(self):
+        """Selected single-string encoder, fixed for the handle lifetime."""
+        return self._backend
+
     def encode(self, text: str, *, reset: bool = True) -> List[int]:
         if not isinstance(text, str):
             raise TypeError("text must be str")
         if self._requires_nfc and not text.isascii():
             text = unicodedata.normalize("NFC", text)
-        # Only short calls keep the GIL. Longer inputs use the existing
-        # ctypes path, which releases it while Rust is encoding.
-        if _short_encode is not None and type(text) is str and len(text) <= 256:
+        if type(text) is str and self._backend != "ctypes":
             addr = self._reset_addr if reset else self._warm_addr
             with self._lock:
                 if self._tok is None:
                     raise PairaxError("tokenizer closed")
                 try:
-                    ids = _short_encode(addr, self._tok, self._scr, text)
+                    if self._short and len(text) <= 256:
+                        # None means over 256 UTF-8 bytes, before any encoding.
+                        ids = self._short(addr, self._tok, self._scr, text)
+                        if ids is not None:
+                            return ids
+                    if self._long:
+                        return self._long(addr, self._tok, self._scr, text)
                 except RuntimeError as exc:
                     raise PairaxError(str(exc)) from exc
-                if ids is not None:
-                    return ids
         return self.encode_bytes(text.encode("utf-8"), reset=reset)
 
     @_locked
@@ -372,7 +401,7 @@ class PairaxTokenizer:
         """Share immutable tables in this process. Each worker gets fresh scratch."""
         obj = type(self).__new__(type(self))
         obj.cache_status, obj.cache_error = "shared", None
-        obj._init_from_handle(self._lib, self._lib.pairax_clone(self._tok))
+        obj._init_from_handle(self._lib, self._lib.pairax_clone(self._tok), self._backend)
         return obj
 
     def close(self) -> None:

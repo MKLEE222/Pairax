@@ -34,7 +34,9 @@ Pairax precomputes selected two-token answers and places them in spare slots alo
 
 [Follow a request](#what-happens-on-a-request) · [Inspect the differential tests](tools/check.py)
 
-Special tokens, chat templates and prompt formatting stay with the caller. The Rust engine uses only the standard library. The Python binding uses `ctypes` and an optional CPython stable ABI extension. In accelerated wheels, `encode(str)` passes up to 256 UTF-8 bytes directly to the same Rust encoder under the GIL. Longer calls release the GIL via ctypes. Both paths return a fresh list and honor `reset`. Use batch or pool APIs for parallel work.
+Special tokens, chat templates and prompt formatting stay with the caller. The Rust engine uses only the standard library. The CPython wheel selects the Rust CPU library at runtime. The default adaptive backend sends up to 256 UTF-8 bytes through a C extension and longer strings through a PyO3 adapter that releases the GIL. Both use the same Rust handles as the byte and batch APIs. No request profiling or result cache is added.
+
+Inspect `enc.backend` and `enc.library_path` to see the selected binding and CPU library. Set `PAIRAX_BACKEND=auto|bridge|pyo3|ctypes` before opening a tokenizer. Auto uses whichever extensions loaded, falling back to ctypes when needed. Forced unavailable modes raise PairaxError. The bridge alone uses ctypes above 256 bytes. Close and reopen to pick up configuration changes.
 
 ## Source distribution
 

@@ -39,7 +39,9 @@ Pairax 把词表预先编成查找表，适合需要反复启动的命令行工�
 
 ## 短文本编码
 
-CPython 加速包对 256 字节以内的 UTF-8 文本使用 C 扩展，直接调用同一个 Rust 编码器。短调用保留 GIL，较长输入仍通过 ctypes 在编码期间释放 GIL。两条路径都遵循 reset 参数，每次返回新的 ID 列表。并行吞吐请单独评估批处理和线程池接口。
+CPython 加速包对 256 字节以内的 UTF-8 文本使用 C 扩展，直接调用同一个 Rust 编码器。短调用保留 GIL，较长输入通过 PyO3 调用同一套原生接口并释放 GIL。两条路径都遵循 reset 参数，每次返回新的 ID 列表。并行吞吐请单独评估批处理和线程池接口。
+
+通过 enc.backend 查看后端，通过 enc.library_path 查看实际加载的 CPU 库。默认自动选择。可在打开实例前设置 PAIRAX_BACKEND 为 auto、bridge、pyo3 或 ctypes。自动模式优先组合两个扩展，仅有 C 扩展时长文回退到 ctypes，仅有 PyO3 时全程使用 PyO3。两个扩展都无法加载时使用 ctypes。强制指定缺失扩展时会报错。
 
 ## Python 多线程
 
