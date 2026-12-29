@@ -32,15 +32,19 @@ jobs:
           for cpu in x86-64 x86-64-v3; do
             RUSTFLAGS="-C target-cpu=$cpu" cargo build --locked --release --lib --target-dir target/$cpu
           done
+      - name: Build CPython stable ABI bridge
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then python -m pip install setuptools; fi
+          python tools/build_short.py
       - name: Package Windows
         if: runner.os == 'Windows'
         run: |
-          python tools/build_wheel.py target/{x86-64,x86-64-v3}/release/pairax_bpe.dll
+          python tools/build_wheel.py target/{x86-64,x86-64-v3}/release/pairax_bpe.dll target/_short.pyd
           mv dist wheelhouse
       - name: Package Linux
         if: runner.os == 'Linux'
         run: |
-          python tools/build_wheel.py target/{x86-64,x86-64-v3}/release/libpairax_bpe.so
+          python tools/build_wheel.py target/{x86-64,x86-64-v3}/release/libpairax_bpe.so target/_short.abi3.so
           python -m pip install auditwheel patchelf
           # Only the optional library uses v3. The generic library checks CPU features before loading it.
           auditwheel repair --disable-isa-ext-check --plat manylinux_2_35_x86_64 dist/*.whl
@@ -53,11 +57,15 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then py=testenv/Scripts/python.exe; fi
           "$py" -m pip install --no-index wheelhouse/*.whl
           "$py" -I -c "import pairax_bpe as p, importlib.metadata as m; assert p.__version__ == m.version('pairax-bpe'); print(p._default_library_path())"
+          "$py" -I -c "import pairax_bpe._short"
           "$py" -I tools/check_names.py
           "$py" -m pip install tiktoken==0.12.0
           "$py" tools/export_model.py cl100k_base cl.json
           "$py" tools/export_model.py o200k_base o.json
+          export PAIRAX_CACHE_DIR=wheel-test-models
+          "$py" -I -c "import pairax_bpe as p; [p.get_encoding(n).close() for n in ('cl100k_base', 'o200k_base')]"
           for cpu in generic auto; do
+            PAIRAX_CPU=$cpu "$py" -I tools/check_short.py
             PAIRAX_CPU=$cpu "$py" -I tools/check.py cl.json o.json
           done
       - uses: actions/upload-artifact@v4
@@ -87,6 +95,7 @@ jobs:
       - shell: bash
         run: |
           python -m pip install --no-index wheelhouse/*.whl
+          python -I -c "import pairax_bpe._short"
           python -I tools/check_names.py
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'

@@ -20,6 +20,11 @@ import pathlib
 import unicodedata
 from typing import List, Optional, Sequence
 
+try:
+    from ._short import encode_short as _short_encode
+except ImportError:
+    _short_encode = None
+
 __all__ = ["PairaxTokenizer", "Tokenizer", "PairaxError", "get_encoding"]
 __version__ = "1.0.0rc6"
 
@@ -209,6 +214,9 @@ class PairaxTokenizer:
         self._requires_nfc = bool(self._lib.pairax_requires_nfc(self._tok))
         self._out_buf = (ctypes.c_uint32 * 4096)()
         self._out_cap = 4096
+        if _short_encode is not None:
+            self._reset_addr = ctypes.cast(lib.pairax_encode_reset, ctypes.c_void_p).value
+            self._warm_addr = ctypes.cast(lib.pairax_encode_warm, ctypes.c_void_p).value
 
     @classmethod
     def from_file(
@@ -307,6 +315,19 @@ class PairaxTokenizer:
             raise TypeError("text must be str")
         if self._requires_nfc and not text.isascii():
             text = unicodedata.normalize("NFC", text)
+        # Only short calls keep the GIL. Longer inputs use the existing
+        # ctypes path, which releases it while Rust is encoding.
+        if _short_encode is not None and type(text) is str and len(text) <= 256:
+            addr = self._reset_addr if reset else self._warm_addr
+            with self._lock:
+                if self._tok is None:
+                    raise PairaxError("tokenizer closed")
+                try:
+                    ids = _short_encode(addr, self._tok, self._scr, text)
+                except RuntimeError as exc:
+                    raise PairaxError(str(exc)) from exc
+                if ids is not None:
+                    return ids
         return self.encode_bytes(text.encode("utf-8"), reset=reset)
 
     @_locked

@@ -34,7 +34,7 @@ Pairax precomputes selected two-token answers and places them in spare slots alo
 
 [Follow a request](#what-happens-on-a-request) · [Inspect the differential tests](tools/check.py)
 
-Special tokens, chat templates and prompt formatting stay with the caller. The Rust engine uses only the standard library. The Python binding uses `ctypes`.
+Special tokens, chat templates and prompt formatting stay with the caller. The Rust engine uses only the standard library. The Python binding uses `ctypes` and an optional CPython stable ABI extension. In accelerated wheels, `encode(str)` passes up to 256 UTF-8 bytes directly to the same Rust encoder under the GIL. Longer calls release the GIL via ctypes. Both paths return a fresh list and honor `reset`. Use batch or pool APIs for parallel work.
 
 ## Source distribution
 

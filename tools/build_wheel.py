@@ -15,7 +15,8 @@ if not windows and platform != 'linux-x86_64':
 version = '1.0.0rc6'
 name = 'pairax_bpe-' + version
 info = name + '.dist-info/'
-tag = 'py3-none-' + ('win_amd64' if windows else 'linux_x86_64')
+bridge = pathlib.Path(sys.argv[3]) if len(sys.argv) == 4 else None
+tag = ('cp310-abi3-' if bridge else 'py3-none-') + ('win_amd64' if windows else 'linux_x86_64')
 url = 'https://github.com/MKLEE222/Pairax'
 description = (root/'README.md').read_text(encoding='utf8').replace('](docs/', f']({url}/blob/main/docs/')
 description = description.replace('](tools/', f']({url}/blob/main/tools/').replace('](#', f']({url}#')
@@ -40,7 +41,9 @@ files = {
     info+'METADATA': metadata.encode(),
     info+'WHEEL': f'Wheel-Version: 1.0\nGenerator: pairax\nRoot-Is-Purelib: false\nTag: {tag}\n'.encode(),
 }
-for path, suffix in zip(sys.argv[1:], ['', '_v3'], strict=True):
+if bridge:
+    files['pairax_bpe/' + ('_short.pyd' if windows else '_short.abi3.so')] = bridge.read_bytes()
+for path, suffix in zip(sys.argv[1:3] if bridge else sys.argv[1:], ['', '_v3'], strict=True):
     dll = pathlib.Path(path).read_bytes()
     if windows:
         pos = struct.unpack_from('<I', dll, 60)[0]
