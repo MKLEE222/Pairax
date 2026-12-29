@@ -100,7 +100,7 @@ jobs:
         run: |
           python -m pip install --no-index wheelhouse/*.whl
           python -I -c "import pairax_bpe._short, pairax_bpe._adaptive"
-          python -I tools/check_names.py
+          PAIRAX_BACKEND=native python -I tools/check_names.py
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
     needs: [build, smoke]
