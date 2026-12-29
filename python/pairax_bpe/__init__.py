@@ -20,8 +20,8 @@ import pathlib
 import unicodedata
 from typing import List, Optional, Sequence
 
-__all__ = ["PairaxTokenizer", "Tokenizer", "PairaxError"]
-__version__ = "1.0.0rc5"
+__all__ = ["PairaxTokenizer", "Tokenizer", "PairaxError", "get_encoding"]
+__version__ = "1.0.0rc6"
 
 _PATTERN_NAMES = {
     0: "cl100k",
@@ -532,3 +532,13 @@ class PairaxPool:
 
     def __del__(self):
         self.close()
+
+def get_encoding(name: str, *, cache_dir: str | os.PathLike[str] | None = None,
+                 offline: bool = False) -> PairaxTokenizer:
+    """Open cl100k_base or o200k_base for ordinary text. Close the returned handle.
+
+    First use downloads pinned ranks unless offline=True. Use a private,
+    trusted cache directory. Each call returns an independent handle.
+    """
+    from ._encodings import prepare
+    return PairaxTokenizer(prepare(name, cache_dir, offline), cache_path="auto")

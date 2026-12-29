@@ -1,6 +1,6 @@
 [package]
 name = "pairax-bpe"
-version = "1.0.0-rc.5"
+version = "1.0.0-rc.6"
 edition = "2021"
 description = "Pairax BPE: standalone single-core exact BPE tokenizer engine (zero external runtime dependencies, zero AVX-512 requirement)"
 license = "MIT"

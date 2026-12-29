@@ -3,9 +3,24 @@
   <img src="docs/header-light.svg" width="100%" alt="Pairax — Exact byte-pair encoding. Under cl100k_base, integrity produces IDs 396 and 68312.">
 </picture>
 
-[Quick start](#try-it-from-source)  ·  [Python](#python)  ·  [Rust](#rust)  ·  [Deployment](docs/deployment.md)  ·  [中文指南](docs/zh.md)
+[Quick start](#quick-start)  ·  [Python](#python)  ·  [Rust](#rust)  ·  [Deployment](docs/deployment.md)  ·  [中文指南](docs/zh.md)
 
 Pairax is a Rust tokenizer with Python bindings for ordinary UTF-8 text under `cl100k_base` and `o200k_base`. It compiles a fixed vocabulary into lookup tables that workers can share through a read-only memory mapping.
+
+## Quick start
+
+Python 3.10+ · Windows x64 or Linux x86-64 (tested baseline glibc 2.35)
+
+    python -m pip install pairax-bpe==1.0.0rc6
+
+    from pairax_bpe import get_encoding
+
+    with get_encoding("cl100k_base") as enc:
+        print(enc.encode("integrity"))  # [396, 68312]
+
+Use `o200k_base` for the other vocabulary. First use downloads the selected rank file from OpenAI, checks SHA-256 and builds local tables. Only the vocabulary name goes into the request. Text stays local. No Rust toolchain or tiktoken install is required.
+
+Reuse the handle across requests. Later opens verify the cached JSON and can map the compiled tables. Use `get_encoding("cl100k_base", offline=True)` to forbid downloads. A missing or invalid JSON then raises `PairaxError`. Choose a private, trusted directory with `cache_dir=` or `PAIRAX_CACHE_DIR`. Defaults are %LOCALAPPDATA%/pairax on Windows and $XDG_CACHE_HOME/pairax (usually ~/.cache/pairax) on Linux. Special tokens and chat templates remain application responsibilities.
 
 ## One lookup can return two tokens
 
@@ -43,10 +58,6 @@ Expected ordinary IDs
 The optional exporter uses tiktoken's private rank and regex fields. It may download the selected vocabulary on first use. It writes a new Pairax input JSON and refuses to overwrite a file. The runtime needs neither Python nor network access for Rust inference. Supply your own model and generate caches locally in a directory you control.
 
 ## Python
-
-For Python 3.10+ on x86-64 Windows or Linux (glibc 2.35+), install the release candidate with pip.
-
-    python -m pip install pairax-bpe==1.0.0rc5
 
 For a source build, set PYTHONPATH to the python directory after building the Rust library.
 

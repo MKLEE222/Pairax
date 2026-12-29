@@ -1,7 +1,7 @@
 name: Wheels
 on:
   push:
-    branches: [main, packaging/pypi-rc5]
+    branches: [main, release/rc6]
   workflow_dispatch:
     inputs:
       publish:
@@ -53,6 +53,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then py=testenv/Scripts/python.exe; fi
           "$py" -m pip install --no-index wheelhouse/*.whl
           "$py" -I -c "import pairax_bpe as p, importlib.metadata as m; assert p.__version__ == m.version('pairax-bpe'); print(p._default_library_path())"
+          "$py" -I tools/check_names.py
           "$py" -m pip install tiktoken==0.12.0
           "$py" tools/export_model.py cl100k_base cl.json
           "$py" tools/export_model.py o200k_base o.json
@@ -64,9 +65,32 @@ jobs:
           name: wheel-${{ runner.os }}
           path: wheelhouse/*.whl
           if-no-files-found: error
+  smoke:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+        python: ['3.10', '3.11', '3.13', '3.14']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: wheel-${{ runner.os }}
+          path: wheelhouse
+      - shell: bash
+        run: |
+          python -m pip install --no-index wheelhouse/*.whl
+          python -I tools/check_names.py
   publish:
     if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
-    needs: build
+    needs: [build, smoke]
     runs-on: ubuntu-latest
     environment: pypi
     permissions:

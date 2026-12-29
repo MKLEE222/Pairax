@@ -12,7 +12,7 @@ platform = sysconfig.get_platform()
 windows = platform == 'win-amd64'
 if not windows and platform != 'linux-x86_64':
     sys.exit('Run on Windows or Linux x64')
-version = '1.0.0rc5'
+version = '1.0.0rc6'
 name = 'pairax_bpe-' + version
 info = name + '.dist-info/'
 tag = 'py3-none-' + ('win_amd64' if windows else 'linux_x86_64')
@@ -34,6 +34,7 @@ Description-Content-Type: text/markdown
 {description}
 '''
 files = {
+    'pairax_bpe/_encodings.py': (root/'python/pairax_bpe/_encodings.py').read_bytes(),
     'pairax_bpe/__init__.py': (root/'python/pairax_bpe/__init__.py').read_bytes(),
     info+'LICENSE': (root/'LICENSE').read_bytes(),
     info+'METADATA': metadata.encode(),

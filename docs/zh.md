@@ -4,7 +4,22 @@ Pairax 把词表预先编成查找表，适合需要反复启动的命令行工�
 
 本源码版使用通用求解器处理西里尔文片段。请使用可信的本地词表重新生成缓存。第三方许可与归属见 [来源说明](NOTICE.md)。
 
-## 第一次运行
+## Python 快速开始
+
+支持 Python 3.10 及以上版本，适用于 Windows x64 和 Linux x86-64（建议 glibc 2.35 及以上）。
+
+    python -m pip install pairax-bpe==1.0.0rc6
+
+    from pairax_bpe import get_encoding
+
+    with get_encoding("cl100k_base") as enc:
+        print(enc.encode("integrity"))  # [396, 68312]
+
+也可换用 o200k_base。首次打开时，Pairax 从 OpenAI 下载对应词表，核对 SHA-256，在本地建表。输入文本留在本机，无需另装 tiktoken 或 Rust。建议打开一次，连续编码多条文本。
+
+通过 cache_dir 参数或 PAIRAX_CACHE_DIR 环境变量指定自己控制的可信目录。首次建表后，用 get_encoding("cl100k_base", offline=True) 禁止联网。缓存中的词表 JSON 缺失或校验失败时会抛出 PairaxError。
+
+## 从源码运行命令行工具
 
 在源码根目录运行以下命令。如果安装了 Windows 发行包，可以直接使用包内的 pairax.exe。
 
